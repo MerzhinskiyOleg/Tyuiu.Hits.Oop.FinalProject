@@ -1,0 +1,67 @@
+@page "/profile"
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Identity
+@using System.Security.Claims
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject UserManager<ApplicationUser> UserManager
+@inject IMusicLibraryService MusicService
+
+<PageTitle>Профиль</PageTitle>
+
+<div class="section-title">
+    <div>
+        <h1>Профиль</h1>
+        <p>Основная информация о пользователе музыкальной библиотеки.</p>
+    </div>
+</div>
+
+<div class="profile-grid">
+    <section class="content-card">
+        <h2>Аккаунт</h2>
+        <dl class="profile-list">
+            <dt>Email</dt>
+            <dd>@email</dd>
+            <dt>Роль</dt>
+            <dd>@roleText</dd>
+        </dl>
+    </section>
+
+    <section class="content-card">
+        <h2>Активность</h2>
+        <div class="profile-stats">
+            <div>
+                <span>@stats.PlaylistCount</span>
+                <small>плейлистов</small>
+            </div>
+            <div>
+                <span>@stats.CompositionCount</span>
+                <small>композиций в каталоге</small>
+            </div>
+            <div>
+                <span>@stats.AlbumCount</span>
+                <small>альбомов</small>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private string email = "";
+    private string roleText = "";
+    private ProfileStats stats = new ProfileStats();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userId = state.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        var user = await UserManager.FindByIdAsync(userId);
+
+        if (user != null)
+        {
+            email = user.Email ?? "";
+            var roles = await UserManager.GetRolesAsync(user);
+            roleText = roles.Count == 0 ? "Пользователь" : string.Join(", ", roles);
+            stats = await MusicService.GetProfileStatsAsync(user.Id);
+        }
+    }
+}

@@ -1,0 +1,277 @@
+@page "/compositions"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IMusicLibraryService MusicService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Композиции</PageTitle>
+
+<div class="section-title">
+    <div>
+        <h1>Композиции</h1>
+        <p>Каталог треков с поиском, сортировкой и аудиоплеером.</p>
+    </div>
+</div>
+
+@if (isAdmin)
+{
+    <div class="content-card mb-4">
+        <h2>@(composition.Id == 0 ? "Новая композиция" : "Редактирование композиции")</h2>
+        <EditForm Model="composition" OnValidSubmit="SaveCompositionAsync" FormName="composition-form">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" />
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Название</label>
+                    <InputText class="form-control" @bind-Value="composition.Title" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Исполнитель</label>
+                    <InputSelect class="form-select" @bind-Value="composition.ArtistId">
+                        <option value="0">Выберите исполнителя</option>
+                        @foreach (var artist in artists)
+                        {
+                            <option value="@artist.Id">@artist.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Альбом</label>
+                    <InputSelect class="form-select" @bind-Value="albumIdForForm">
+                        <option value="0">Без альбома</option>
+                        @foreach (var album in albums)
+                        {
+                            <option value="@album.Id">@album.Title</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Год</label>
+                    <InputNumber class="form-control" @bind-Value="composition.ReleaseYear" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Жанр</label>
+                    <InputText class="form-control" @bind-Value="composition.Genre" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Длительность, сек.</label>
+                    <InputNumber class="form-control" @bind-Value="composition.DurationSeconds" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Ссылка на аудио</label>
+                    <InputText class="form-control" @bind-Value="composition.AudioUrl" />
+                </div>
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" type="submit">Сохранить</button>
+                <button class="btn btn-outline-secondary ms-2" type="button" @onclick="ResetForm">Очистить</button>
+            </div>
+        </EditForm>
+    </div>
+}
+
+<div class="content-card mb-4">
+    <div class="row g-3">
+        <div class="col-md-8">
+            <label class="form-label">Поиск</label>
+            <InputText class="form-control" @bind-Value="search" placeholder="Название, исполнитель, альбом или жанр" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Сортировка</label>
+            <InputSelect class="form-select" @bind-Value="sortMode">
+                <option value="title">По названию</option>
+                <option value="artist">По исполнителю</option>
+                <option value="album">По альбому</option>
+                <option value="year">По году</option>
+            </InputSelect>
+        </div>
+    </div>
+</div>
+
+@if (selectedTrack != null)
+{
+    <div class="player-panel mb-4">
+        <div>
+            <span>Сейчас играет</span>
+            <strong>@selectedTrack.Title</strong>
+            <small>@selectedTrack.Artist?.Name · @(selectedTrack.Album?.Title ?? "Без альбома")</small>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(selectedTrack.AudioUrl))
+        {
+            <audio controls src="@selectedTrack.AudioUrl"></audio>
+        }
+        else
+        {
+            <p class="text-muted mb-0">Для этой композиции не указана ссылка на аудио.</p>
+        }
+    </div>
+}
+
+<div class="content-card">
+    <div class="table-responsive">
+        <table class="table align-middle music-table">
+            <thead>
+                <tr>
+                    <th>Композиция</th>
+                    <th>Исполнитель</th>
+                    <th>Альбом</th>
+                    <th>Жанр</th>
+                    <th>Год</th>
+                    <th>Время</th>
+                    <th class="text-end">Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var track in FilteredCompositions)
+                {
+                    <tr>
+                        <td><strong>@track.Title</strong></td>
+                        <td>@track.Artist?.Name</td>
+                        <td>@(track.Album?.Title ?? "Без альбома")</td>
+                        <td>@track.Genre</td>
+                        <td>@track.ReleaseYear</td>
+                        <td>@FormatDuration(track.DurationSeconds)</td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-success me-2" @onclick="() => Play(track)">Слушать</button>
+                            @if (isAdmin)
+                            {
+                                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => EditComposition(track)">Править</button>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteCompositionAsync(track.Id)">Удалить</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<Composition> compositions = new List<Composition>();
+    private List<Artist> artists = new List<Artist>();
+    private List<Album> albums = new List<Album>();
+    private Composition composition = new Composition { DurationSeconds = 180 };
+    private Composition? selectedTrack;
+    private int albumIdForForm;
+    private string? search;
+    private string sortMode = "title";
+    private bool isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isAdmin = await IsAdminAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        compositions = await MusicService.GetCompositionsAsync();
+        artists = await MusicService.GetArtistsAsync();
+        albums = await MusicService.GetAlbumsAsync();
+    }
+
+    private IEnumerable<Composition> FilteredCompositions
+    {
+        get
+        {
+            IEnumerable<Composition> query = compositions;
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var text = search.Trim().ToLower();
+                query = query.Where(c =>
+                    c.Title.ToLower().Contains(text) ||
+                    (c.Artist != null && c.Artist.Name.ToLower().Contains(text)) ||
+                    (c.Album != null && c.Album.Title.ToLower().Contains(text)) ||
+                    (!string.IsNullOrWhiteSpace(c.Genre) && c.Genre.ToLower().Contains(text)));
+            }
+
+            if (sortMode == "artist")
+            {
+                return query.OrderBy(c => c.Artist != null ? c.Artist.Name : "");
+            }
+
+            if (sortMode == "album")
+            {
+                return query.OrderBy(c => c.Album != null ? c.Album.Title : "Без альбома");
+            }
+
+            if (sortMode == "year")
+            {
+                return query.OrderByDescending(c => c.ReleaseYear);
+            }
+
+            return query.OrderBy(c => c.Title);
+        }
+    }
+
+    private async Task SaveCompositionAsync()
+    {
+        if (!isAdmin)
+        {
+            return;
+        }
+
+        composition.AlbumId = albumIdForForm == 0 ? null : albumIdForForm;
+        await MusicService.SaveCompositionAsync(composition);
+        ResetForm();
+        await LoadAsync();
+    }
+
+    private void EditComposition(Composition item)
+    {
+        if (!isAdmin)
+        {
+            return;
+        }
+
+        composition = new Composition
+        {
+            Id = item.Id,
+            Title = item.Title,
+            ArtistId = item.ArtistId,
+            AlbumId = item.AlbumId,
+            Genre = item.Genre,
+            DurationSeconds = item.DurationSeconds,
+            ReleaseYear = item.ReleaseYear,
+            AudioUrl = item.AudioUrl,
+            CreatedAt = item.CreatedAt
+        };
+
+        albumIdForForm = item.AlbumId ?? 0;
+    }
+
+    private async Task DeleteCompositionAsync(int id)
+    {
+        if (!isAdmin)
+        {
+            return;
+        }
+
+        await MusicService.DeleteCompositionAsync(id);
+        selectedTrack = null;
+        await LoadAsync();
+    }
+
+    private void Play(Composition track)
+    {
+        selectedTrack = track;
+    }
+
+    private void ResetForm()
+    {
+        composition = new Composition { DurationSeconds = 180 };
+        albumIdForForm = 0;
+    }
+
+    private string FormatDuration(int seconds)
+    {
+        return TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
+    }
+
+    private async Task<bool> IsAdminAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.IsInRole("Admin");
+    }
+}

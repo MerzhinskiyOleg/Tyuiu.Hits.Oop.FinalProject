@@ -1,0 +1,223 @@
+@page "/albums"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IMusicLibraryService MusicService
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Альбомы</PageTitle>
+
+<div class="section-title">
+    <div>
+        <h1>Альбомы</h1>
+        <p>Отдельный каталог релизов с обложками и списками треков.</p>
+    </div>
+</div>
+
+@if (isAdmin)
+{
+    <div class="content-card mb-4">
+        <h2>@(album.Id == 0 ? "Новый альбом" : "Редактирование альбома")</h2>
+        <EditForm Model="album" OnValidSubmit="SaveAlbumAsync" FormName="album-form">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" />
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Название</label>
+                    <InputText class="form-control" @bind-Value="album.Title" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Исполнитель</label>
+                    <InputSelect class="form-select" @bind-Value="album.ArtistId">
+                        <option value="0">Выберите исполнителя</option>
+                        @foreach (var artist in artists)
+                        {
+                            <option value="@artist.Id">@artist.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Год</label>
+                    <InputNumber class="form-control" @bind-Value="album.ReleaseYear" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Жанр</label>
+                    <InputText class="form-control" @bind-Value="album.Genre" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Ссылка на обложку</label>
+                    <InputText class="form-control" @bind-Value="album.CoverUrl" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Описание</label>
+                    <InputText class="form-control" @bind-Value="album.Description" />
+                </div>
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" type="submit">Сохранить</button>
+                <button class="btn btn-outline-secondary ms-2" type="button" @onclick="ResetForm">Очистить</button>
+            </div>
+        </EditForm>
+    </div>
+}
+
+<div class="content-card mb-4">
+    <div class="row g-3">
+        <div class="col-md-8">
+            <label class="form-label">Поиск</label>
+            <InputText class="form-control" @bind-Value="search" placeholder="Название, исполнитель или жанр" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Сортировка</label>
+            <InputSelect class="form-select" @bind-Value="sortMode">
+                <option value="title">По названию</option>
+                <option value="artist">По исполнителю</option>
+                <option value="year">По году</option>
+                <option value="genre">По жанру</option>
+            </InputSelect>
+        </div>
+    </div>
+</div>
+
+<div class="album-grid">
+    @foreach (var item in FilteredAlbums)
+    {
+        <div class="album-card">
+            <div class="album-cover">
+                @if (!string.IsNullOrWhiteSpace(item.CoverUrl))
+                {
+                    <img src="@item.CoverUrl" alt="@item.Title" />
+                }
+                else
+                {
+                    <span>@item.Title.Substring(0, 1)</span>
+                }
+            </div>
+            <strong>@item.Title</strong>
+            <small>@item.Artist?.Name · @item.ReleaseYear · @item.Genre</small>
+            <small>@item.Compositions.Count треков</small>
+            <div class="mt-3">
+                <button class="btn btn-sm btn-outline-info me-2" @onclick="() => OpenAlbum(item.Id)">Открыть</button>
+                @if (isAdmin)
+                {
+                    <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => EditAlbum(item)">Править</button>
+                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAlbumAsync(item.Id)">Удалить</button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Album> albums = new List<Album>();
+    private List<Artist> artists = new List<Artist>();
+    private Album album = new Album();
+    private string? search;
+    private string sortMode = "title";
+    private bool isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isAdmin = await IsAdminAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        albums = await MusicService.GetAlbumsAsync();
+        artists = await MusicService.GetArtistsAsync();
+    }
+
+    private IEnumerable<Album> FilteredAlbums
+    {
+        get
+        {
+            IEnumerable<Album> query = albums;
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var text = search.Trim().ToLower();
+                query = query.Where(a =>
+                    a.Title.ToLower().Contains(text) ||
+                    (a.Artist != null && a.Artist.Name.ToLower().Contains(text)) ||
+                    (!string.IsNullOrWhiteSpace(a.Genre) && a.Genre.ToLower().Contains(text)));
+            }
+
+            if (sortMode == "artist")
+            {
+                return query.OrderBy(a => a.Artist != null ? a.Artist.Name : "");
+            }
+
+            if (sortMode == "year")
+            {
+                return query.OrderByDescending(a => a.ReleaseYear);
+            }
+
+            if (sortMode == "genre")
+            {
+                return query.OrderBy(a => a.Genre);
+            }
+
+            return query.OrderBy(a => a.Title);
+        }
+    }
+
+    private async Task SaveAlbumAsync()
+    {
+        if (!isAdmin)
+        {
+            return;
+        }
+
+        await MusicService.SaveAlbumAsync(album);
+        ResetForm();
+        await LoadAsync();
+    }
+
+    private void EditAlbum(Album item)
+    {
+        if (!isAdmin)
+        {
+            return;
+        }
+
+        album = new Album
+        {
+            Id = item.Id,
+            Title = item.Title,
+            ArtistId = item.ArtistId,
+            ReleaseYear = item.ReleaseYear,
+            Genre = item.Genre,
+            CoverUrl = item.CoverUrl,
+            Description = item.Description,
+            CreatedAt = item.CreatedAt
+        };
+    }
+
+    private void OpenAlbum(int id)
+    {
+        NavigationManager.NavigateTo("/album/" + id);
+    }
+
+    private async Task DeleteAlbumAsync(int id)
+    {
+        if (!isAdmin)
+        {
+            return;
+        }
+
+        await MusicService.DeleteAlbumAsync(id);
+        await LoadAsync();
+    }
+
+    private void ResetForm()
+    {
+        album = new Album();
+    }
+
+    private async Task<bool> IsAdminAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.IsInRole("Admin");
+    }
+}

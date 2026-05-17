@@ -1,0 +1,69 @@
+@page "/album/{Id:int}"
+@attribute [Authorize]
+@inject IMusicLibraryService MusicService
+
+<PageTitle>Альбом</PageTitle>
+
+@if (album == null)
+{
+    <p>Загрузка...</p>
+}
+else
+{
+    <section class="album-detail">
+        <div class="album-cover big">
+            @if (!string.IsNullOrWhiteSpace(album.CoverUrl))
+            {
+                <img src="@album.CoverUrl" alt="@album.Title" />
+            }
+            else
+            {
+                <span>@album.Title.Substring(0, 1)</span>
+            }
+        </div>
+        <div>
+            <h1>@album.Title</h1>
+            <p>@album.Artist?.Name · @album.ReleaseYear · @album.Genre</p>
+            <p>@album.Description</p>
+        </div>
+    </section>
+
+    <section class="content-card">
+        <h2>Треки альбома</h2>
+        @if (album.Compositions.Count == 0)
+        {
+            <p class="text-muted">В альбоме пока нет композиций.</p>
+        }
+        else
+        {
+            <div class="track-list">
+                @foreach (var track in album.Compositions.OrderBy(c => c.Title))
+                {
+                    <div class="track-row">
+                        <div>
+                            <strong>@track.Title</strong>
+                            <span>@track.Artist?.Name · @track.Genre</span>
+                        </div>
+                        <span>@FormatDuration(track.DurationSeconds)</span>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Album? album;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        album = await MusicService.GetAlbumAsync(Id);
+    }
+
+    private string FormatDuration(int seconds)
+    {
+        return TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
+    }
+}

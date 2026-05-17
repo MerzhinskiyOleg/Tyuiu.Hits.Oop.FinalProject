@@ -1,0 +1,5 @@
+bin/
+obj/
+Data/DataProtectionKeys/
+Data/*.db-shm
+Data/*.db-wal

@@ -1,0 +1,96 @@
+@page "/"
+@inject IMusicLibraryService MusicService
+
+<PageTitle>Музыкальная библиотека</PageTitle>
+
+<section class="hero-panel">
+    <div>
+        <h1>Музыкальная библиотека</h1>
+        <p>Приложение для хранения композиций, исполнителей, альбомов и личных плейлистов.</p>
+        <div class="hero-actions">
+            <a class="btn btn-primary" href="compositions">Открыть композиции</a>
+            <a class="btn btn-outline-light" href="playlists">Мои плейлисты</a>
+        </div>
+    </div>
+    <div class="hero-note">
+        <span>SQLite</span>
+        <strong>Каталог с поиском и плеером</strong>
+        <small>Все основные разделы доступны после входа.</small>
+    </div>
+</section>
+
+<div class="dashboard-grid">
+    <a class="dashboard-card" href="compositions">
+        <span>Композиции</span>
+        <strong>@compositionCount</strong>
+        <small>поиск, сортировка и прослушивание</small>
+    </a>
+    <a class="dashboard-card" href="artists">
+        <span>Исполнители</span>
+        <strong>@artistCount</strong>
+        <small>карточки исполнителей</small>
+    </a>
+    <a class="dashboard-card" href="albums">
+        <span>Альбомы</span>
+        <strong>@albumCount</strong>
+        <small>трек-листы и обложки</small>
+    </a>
+    <a class="dashboard-card" href="playlists">
+        <span>Плейлисты</span>
+        <strong>личные</strong>
+        <small>свой порядок треков</small>
+    </a>
+</div>
+
+<section class="content-card mt-4">
+    <div class="section-title">
+        <div>
+            <h2>Последние добавленные композиции</h2>
+            <p>Быстрый обзор свежих треков в библиотеке.</p>
+        </div>
+    </div>
+
+    @if (latestCompositions.Count == 0)
+    {
+        <p class="text-muted">Композиции пока не добавлены.</p>
+    }
+    else
+    {
+        <div class="track-list">
+            @foreach (var track in latestCompositions)
+            {
+                <div class="track-row">
+                    <div>
+                        <strong>@track.Title</strong>
+                        <span>@track.Artist?.Name · @(track.Album?.Title ?? "Без альбома")</span>
+                    </div>
+                    <span>@FormatDuration(track.DurationSeconds)</span>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private int artistCount;
+    private int albumCount;
+    private int compositionCount;
+    private List<Composition> latestCompositions = new List<Composition>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var artists = await MusicService.GetArtistsAsync();
+        var albums = await MusicService.GetAlbumsAsync();
+        var compositions = await MusicService.GetCompositionsAsync();
+
+        artistCount = artists.Count;
+        albumCount = albums.Count;
+        compositionCount = compositions.Count;
+        latestCompositions = await MusicService.GetLatestCompositionsAsync(5);
+    }
+
+    private string FormatDuration(int seconds)
+    {
+        return TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
+    }
+}

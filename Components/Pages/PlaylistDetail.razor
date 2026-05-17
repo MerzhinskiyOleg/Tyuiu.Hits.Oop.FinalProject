@@ -1,0 +1,167 @@
+@page "/playlist/{Id:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Security.Claims
+@inject IMusicLibraryService MusicService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Плейлист</PageTitle>
+
+@if (playlist == null)
+{
+    <p>Загрузка...</p>
+}
+else
+{
+    <div class="section-title">
+        <div>
+            <h1>@playlist.Name</h1>
+            <p>@playlist.Description</p>
+        </div>
+    </div>
+
+    <div class="content-card mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-8">
+                <label class="form-label">Добавить композицию</label>
+                <InputSelect class="form-select" @bind-Value="selectedCompositionId">
+                    <option value="0">Выберите трек</option>
+                    @foreach (var track in availableCompositions)
+                    {
+                        <option value="@track.Id">@track.Title — @track.Artist?.Name</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-md-4">
+                <button class="btn btn-primary w-100" @onclick="AddTrackAsync">Добавить в плейлист</button>
+            </div>
+        </div>
+    </div>
+
+    @if (selectedTrack != null)
+    {
+        <div class="player-panel mb-4">
+            <div>
+                <span>Сейчас играет</span>
+                <strong>@selectedTrack.Title</strong>
+                <small>@selectedTrack.Artist?.Name · @(selectedTrack.Album?.Title ?? "Без альбома")</small>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(selectedTrack.AudioUrl))
+            {
+                <audio controls src="@selectedTrack.AudioUrl"></audio>
+            }
+            else
+            {
+                <p class="text-muted mb-0">Для этой композиции не указана ссылка на аудио.</p>
+            }
+        </div>
+    }
+
+    <div class="content-card">
+        <h2>Треки плейлиста</h2>
+        @if (OrderedTracks.Count == 0)
+        {
+            <p class="text-muted">В плейлисте пока нет композиций.</p>
+        }
+        else
+        {
+            <div class="track-list">
+                @foreach (var link in OrderedTracks)
+                {
+                    var track = link.Composition;
+                    if (track != null)
+                    {
+                        <div class="track-row playlist-row">
+                            <div>
+                                <strong>@link.Position. @track.Title</strong>
+                                <span>@track.Artist?.Name · @(track.Album?.Title ?? "Без альбома") · @FormatDuration(track.DurationSeconds)</span>
+                            </div>
+                            <div class="track-actions">
+                                <button class="btn btn-sm btn-outline-success" @onclick="() => Play(track)">Слушать</button>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => MoveTrackAsync(track.Id, -1)">Выше</button>
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => MoveTrackAsync(track.Id, 1)">Ниже</button>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => RemoveTrackAsync(track.Id)">Убрать</button>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Playlist? playlist;
+    private List<Composition> availableCompositions = new List<Composition>();
+    private Composition? selectedTrack;
+    private int selectedCompositionId;
+    private string userId = string.Empty;
+
+    private List<PlaylistComposition> OrderedTracks
+    {
+        get
+        {
+            if (playlist == null)
+            {
+                return new List<PlaylistComposition>();
+            }
+
+            return playlist.PlaylistCompositions
+                .OrderBy(x => x.Position)
+                .ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await GetUserIdAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        playlist = await MusicService.GetPlaylistAsync(Id, userId);
+        availableCompositions = await MusicService.GetCompositionsAsync();
+    }
+
+    private async Task AddTrackAsync()
+    {
+        if (selectedCompositionId != 0)
+        {
+            await MusicService.AddCompositionToPlaylistAsync(Id, selectedCompositionId, userId);
+            selectedCompositionId = 0;
+            await LoadAsync();
+        }
+    }
+
+    private async Task RemoveTrackAsync(int compositionId)
+    {
+        await MusicService.RemoveCompositionFromPlaylistAsync(Id, compositionId, userId);
+        selectedTrack = null;
+        await LoadAsync();
+    }
+
+    private async Task MoveTrackAsync(int compositionId, int direction)
+    {
+        await MusicService.MoveCompositionAsync(Id, compositionId, userId, direction);
+        await LoadAsync();
+    }
+
+    private void Play(Composition track)
+    {
+        selectedTrack = track;
+    }
+
+    private async Task<string> GetUserIdAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+    }
+
+    private string FormatDuration(int seconds)
+    {
+        return TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
+    }
+}

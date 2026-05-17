@@ -1,0 +1,120 @@
+@page "/playlists"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Security.Claims
+@inject IMusicLibraryService MusicService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Плейлисты</PageTitle>
+
+<div class="section-title">
+    <div>
+        <h1>Плейлисты</h1>
+        <p>Личные подборки композиций с удобным порядком треков.</p>
+    </div>
+</div>
+
+<div class="content-card mb-4">
+    <h2>@(playlist.Id == 0 ? "Новый плейлист" : "Редактирование плейлиста")</h2>
+    <EditForm Model="playlist" OnValidSubmit="SavePlaylistAsync" FormName="playlist-form">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger" />
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Название</label>
+                <InputText class="form-control" @bind-Value="playlist.Name" />
+            </div>
+            <div class="col-md-8">
+                <label class="form-label">Описание</label>
+                <InputText class="form-control" @bind-Value="playlist.Description" />
+            </div>
+        </div>
+        <div class="mt-3">
+            <button class="btn btn-primary" type="submit">Сохранить</button>
+            <button class="btn btn-outline-secondary ms-2" type="button" @onclick="ResetForm">Очистить</button>
+        </div>
+    </EditForm>
+</div>
+
+<div class="playlist-grid">
+    @foreach (var item in playlists)
+    {
+        <div class="playlist-card">
+            <span>Плейлист</span>
+            <strong>@item.Name</strong>
+            <p>@item.Description</p>
+            <small>@item.PlaylistCompositions.Count треков</small>
+            <div class="mt-3">
+                <button class="btn btn-sm btn-outline-info me-2" @onclick="() => OpenPlaylist(item.Id)">Открыть</button>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => EditPlaylist(item)">Править</button>
+                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeletePlaylistAsync(item.Id)">Удалить</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Playlist> playlists = new List<Playlist>();
+    private Playlist playlist = new Playlist();
+    private string userId = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = await GetUserIdAsync();
+        ResetForm();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        playlists = await MusicService.GetPlaylistsAsync(userId);
+    }
+
+    private async Task SavePlaylistAsync()
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return;
+        }
+
+        playlist.OwnerUserId = userId;
+        await MusicService.SavePlaylistAsync(playlist);
+        ResetForm();
+        await LoadAsync();
+    }
+
+    private void EditPlaylist(Playlist item)
+    {
+        playlist = new Playlist
+        {
+            Id = item.Id,
+            Name = item.Name,
+            Description = item.Description,
+            OwnerUserId = item.OwnerUserId,
+            CreatedAt = item.CreatedAt
+        };
+    }
+
+    private void OpenPlaylist(int id)
+    {
+        NavigationManager.NavigateTo("/playlist/" + id);
+    }
+
+    private async Task DeletePlaylistAsync(int id)
+    {
+        await MusicService.DeletePlaylistAsync(id, userId);
+        await LoadAsync();
+    }
+
+    private void ResetForm()
+    {
+        playlist = new Playlist { OwnerUserId = userId };
+    }
+
+    private async Task<string> GetUserIdAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+    }
+}

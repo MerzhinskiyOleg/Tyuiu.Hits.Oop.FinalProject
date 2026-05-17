@@ -1,0 +1,84 @@
+@page "/artist/{Id:int}"
+@attribute [Authorize]
+@inject IMusicLibraryService MusicService
+
+<PageTitle>Исполнитель</PageTitle>
+
+@if (artist == null)
+{
+    <p>Загрузка...</p>
+}
+else
+{
+    <section class="content-card mb-4">
+        <div class="section-title">
+            <div>
+                <h1>@artist.Name</h1>
+                <p>@artist.Country</p>
+            </div>
+        </div>
+        <p>@artist.Description</p>
+    </section>
+
+    <section class="content-card mb-4">
+        <h2>Альбомы</h2>
+        @if (artist.Albums.Count == 0)
+        {
+            <p class="text-muted">У исполнителя пока нет альбомов.</p>
+        }
+        else
+        {
+            <div class="album-grid">
+                @foreach (var album in artist.Albums.OrderBy(a => a.ReleaseYear))
+                {
+                    <a class="album-card" href="@($"/album/{album.Id}")">
+                        <div class="album-cover">
+                            @if (!string.IsNullOrWhiteSpace(album.CoverUrl))
+                            {
+                                <img src="@album.CoverUrl" alt="@album.Title" />
+                            }
+                            else
+                            {
+                                <span>@album.Title.Substring(0, 1)</span>
+                            }
+                        </div>
+                        <strong>@album.Title</strong>
+                        <small>@album.ReleaseYear · @album.Genre</small>
+                    </a>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="content-card">
+        <h2>Композиции</h2>
+        <div class="track-list">
+            @foreach (var track in artist.Compositions.OrderBy(c => c.Title))
+            {
+                <div class="track-row">
+                    <div>
+                        <strong>@track.Title</strong>
+                        <span>@(track.Album?.Title ?? "Без альбома") · @track.Genre</span>
+                    </div>
+                    <span>@FormatDuration(track.DurationSeconds)</span>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Artist? artist;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        artist = await MusicService.GetArtistAsync(Id);
+    }
+
+    private string FormatDuration(int seconds)
+    {
+        return TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
+    }
+}
